@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from pyreqwest.client import ClientBuilder, SyncClientBuilder
+from pyreqwest.exceptions import StatusError
 from pyreqwest.request import RequestBuilder
 from pyreqwest.simple.request import pyreqwest_get as async_get
 from pyreqwest.simple.sync_request import pyreqwest_get, pyreqwest_post
@@ -39,7 +40,7 @@ def url(received: list[tuple[str, bytes]]) -> Iterator[str]:
             length = int(self.headers.get("content-length", 0))
             received.append((self.command, self.rfile.read(length)))
             body = json.dumps({"path": self.path, "calls": len(received)}).encode()
-            self.send_response(200)
+            self.send_response(404 if self.path == "/missing" else 200)
             self.send_header("content-type", "application/json")
             self.send_header("x-tag", "a")
             self.send_header("x-tag", "b")
@@ -129,6 +130,26 @@ async def test_async_recorded_streamed_response_body_is_readable(url: str, path:
                 chunk = await response.body_reader.read_chunk()
                 assert chunk is not None
                 assert json.loads(chunk.to_bytes()) == {"path": "/items", "calls": 1}
+
+
+def test_recorded_response_keeps_client_json_handler_and_status_errors(url: str, path: str) -> None:
+    with use_cassette(path, record_mode="all", intercept=["pyreqwest"]):
+        with SyncClientBuilder().json_handler(loads=lambda _: "custom").error_for_status(True).build() as client:
+            assert client.get(f"{url}/items").build().send().json() == "custom"
+            with pytest.raises(StatusError):
+                client.get(f"{url}/missing").build().send()
+
+
+@pytest.mark.anyio
+async def test_async_recorded_response_keeps_client_json_handler_and_status_errors(url: str, path: str) -> None:
+    async def loads(_: object) -> str:
+        return "custom"
+
+    with use_cassette(path, record_mode="all", intercept=["pyreqwest"]):
+        async with ClientBuilder().json_handler(loads=loads).error_for_status(True).build() as client:
+            assert await (await client.get(f"{url}/items").build().send()).json() == "custom"
+            with pytest.raises(StatusError):
+                await client.get(f"{url}/missing").build().send()
 
 
 @pytest.mark.anyio

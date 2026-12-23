@@ -112,7 +112,7 @@ async def async_middleware(request: Request, next_handler: Next) -> Response:
     response = await next_handler.run(request)
     body = (await response.bytes()).to_bytes()
     record(cassette, raw, response, body, order, expected)
-    return await rebuild(response, body).build()
+    return await rebuild(response, body).build() if isinstance(request, StreamRequest) else response
 
 
 def sync_middleware(request: Request, next_handler: SyncNext) -> SyncResponse:
@@ -135,7 +135,7 @@ def sync_middleware(request: Request, next_handler: SyncNext) -> SyncResponse:
     response = next_handler.run(request)
     body = response.bytes().to_bytes()
     record(cassette, raw, response, body, order, expected)
-    return rebuild(response, body).build_sync()
+    return rebuild(response, body).build_sync() if isinstance(request, SyncStreamRequest) else response
 
 
 def describe(request: Request) -> tuple[str, str, dict[str, list[str]], bytes | None]:
@@ -164,7 +164,10 @@ def lookup(cassette: Cassette, raw: RawRequest) -> tuple[ResponseBuilder | None,
 
 
 def rebuild(response: BaseResponse, body: bytes) -> ResponseBuilder:
-    """Rebuild the live response, since reading its body to record it leaves a streamed `body_reader` at EOF."""
+    """Rebuild a streamed live response, since reading its body to record it leaves `body_reader` at EOF.
+
+    The rebuilt response drops the client's `json_handler` and `error_for_status`, so only streamed requests pay that.
+    """
     return (
         ResponseBuilder()
         .status(response.status)
