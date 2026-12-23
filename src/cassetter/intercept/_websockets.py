@@ -160,7 +160,7 @@ class VCRWebSocketReplay:
                 # Compared as canonical text, since Python equality treats `true` and `1` as the same value.
                 live = json.dumps(json.loads(frame_to_data(actual)), sort_keys=True)
                 same = live == json.dumps(expected.body.content, sort_keys=True)
-            except ValueError:
+            except (ValueError, RecursionError):
                 pass
         if not same:
             raise NoMatchError(
