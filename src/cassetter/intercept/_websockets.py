@@ -157,7 +157,9 @@ class VCRWebSocketReplay:
         same = (actual.frame_type, actual.body) == (expected.frame_type, expected.body)
         if not same and expected.body.body_type == "json" and actual.frame_type == expected.frame_type:
             try:
-                same = json.loads(frame_to_data(actual)) == expected.body.content
+                # Compared as canonical text, since Python equality treats `true` and `1` as the same value.
+                live = json.dumps(json.loads(frame_to_data(actual)), sort_keys=True)
+                same = live == json.dumps(expected.body.content, sort_keys=True)
             except ValueError:
                 pass
         if not same:

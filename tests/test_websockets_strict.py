@@ -181,7 +181,13 @@ async def test_json_frames_replay_as_json_and_compare_by_value(recorded_json: Pa
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "message", ['{"subscribe": "trades", "depth": 1}', "not json", b'{"subscribe": "ticker", "depth": 1}']
+    "message",
+    [
+        '{"subscribe": "trades", "depth": 1}',
+        '{"subscribe": "ticker", "depth": true}',
+        "not json",
+        b'{"subscribe": "ticker", "depth": 1}',
+    ],
 )
 async def test_a_send_that_differs_from_a_json_frame_fails(recorded_json: Path, message: str | bytes) -> None:
     with use_cassette(recorded_json, record_mode="none", intercept=["websockets"], match_on=STRICT):
