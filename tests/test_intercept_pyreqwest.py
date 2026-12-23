@@ -152,6 +152,21 @@ async def test_async_recorded_response_keeps_client_json_handler_and_status_erro
                 await client.get(f"{url}/missing").build().send()
 
 
+def test_recorded_streamed_response_keeps_status_errors(url: str, path: str) -> None:
+    with use_cassette(path, record_mode="all", intercept=["pyreqwest"]):
+        with SyncClientBuilder().error_for_status(True).build() as client:
+            with pytest.raises(StatusError):
+                client.get(f"{url}/missing").build_streamed().__enter__()
+
+
+@pytest.mark.anyio
+async def test_async_recorded_streamed_response_keeps_status_errors(url: str, path: str) -> None:
+    with use_cassette(path, record_mode="all", intercept=["pyreqwest"]):
+        async with ClientBuilder().error_for_status(True).build() as client:
+            with pytest.raises(StatusError):
+                await client.get(f"{url}/missing").build_streamed().__aenter__()
+
+
 @pytest.mark.anyio
 async def test_async_streamed_request_body(url: str, path: str, received: list[tuple[str, bytes]]) -> None:
     async def chunks() -> AsyncIterator[bytes]:
