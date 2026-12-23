@@ -110,7 +110,10 @@ async def async_middleware(request: Request, next_handler: Next) -> Response:
 
     order = cassette.reserve_record_order()
     response = await next_handler.run(request)
-    record(cassette, raw, response, (await response.bytes()).to_bytes(), order, expected)
+    body = (await response.bytes()).to_bytes()
+    record(cassette, raw, response, body, order, expected)
+    if isinstance(request, StreamRequest) and response.status < 400:
+        return await rebuild(response, body).build()
     return response
 
 
@@ -132,7 +135,10 @@ def sync_middleware(request: Request, next_handler: SyncNext) -> SyncResponse:
 
     order = cassette.reserve_record_order()
     response = next_handler.run(request)
-    record(cassette, raw, response, response.bytes().to_bytes(), order, expected)
+    body = response.bytes().to_bytes()
+    record(cassette, raw, response, body, order, expected)
+    if isinstance(request, SyncStreamRequest) and response.status < 400:
+        return rebuild(response, body).build_sync()
     return response
 
 
@@ -159,6 +165,22 @@ def lookup(cassette: Cassette, raw: RawRequest) -> tuple[ResponseBuilder | None,
     response = expected[1]
     headers = [(name, value) for name, values in response.headers.items() for value in values]
     return ResponseBuilder().status(response.status).headers(headers).body_bytes(body_to_bytes(response.body)), None
+
+
+def rebuild(response: BaseResponse, body: bytes) -> ResponseBuilder:
+    """Rebuild a streamed live response, since reading its body to record it leaves `body_reader` at EOF.
+
+    The rebuilt response drops the client's `json_handler` and `error_for_status`, so consumed requests and
+    error responses keep the live one.
+    """
+    return (
+        ResponseBuilder()
+        .status(response.status)
+        .version(response.version)
+        .headers(list(response.headers.items()))
+        .extensions(response.extensions)
+        .body_bytes(body)
+    )
 
 
 def record(
