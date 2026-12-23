@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import struct
 import time
 from collections.abc import AsyncIterator, Generator
@@ -153,7 +154,13 @@ class VCRWebSocketReplay:
         if self._sent >= len(self._sends):
             raise NoMatchError(f"{position} is not in the recording, which has {len(self._sends)}")
         expected = self._sends[self._sent]
-        if (actual.frame_type, actual.body) != (expected.frame_type, expected.body):
+        same = (actual.frame_type, actual.body) == (expected.frame_type, expected.body)
+        if not same and expected.body.body_type == "json" and actual.frame_type == expected.frame_type:
+            try:
+                same = json.loads(frame_to_data(actual)) == expected.body.content
+            except ValueError:
+                pass
+        if not same:
             raise NoMatchError(
                 f"{position} does not match the recording\n"
                 f"expected: {frame_to_data(expected)!r}\nactual: {frame_to_data(actual)!r}"
@@ -354,6 +361,9 @@ def frame_to_data(frame: WsFrame) -> str | bytes:
         return body.content if isinstance(body.content, bytes) else b""
     if body.body_type == "text":
         return body.content if isinstance(body.content, str) else ""
+    if body.body_type == "json":
+        data = json.dumps(body.content)
+        return data.encode() if frame.frame_type == "binary" else data
     return ""
 
 

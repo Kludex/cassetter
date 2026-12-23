@@ -153,3 +153,38 @@ async def test_bytes_like_sends_compare_as_binary(tmp_path: Path, message: bytes
     with use_cassette(path, record_mode="none", intercept=["websockets"], match_on=STRICT):
         async with websockets.connect(URI) as ws:
             await ws.send(message)
+
+
+@pytest.fixture
+def recorded_json(tmp_path: Path) -> Path:
+    path = tmp_path / "ws.yaml"
+    frames = [
+        WsFrame("send", "text", Body("json", {"subscribe": "ticker", "depth": 1})),
+        WsFrame("recv", "text", Body("json", {"price": 42.5})),
+        WsFrame("send", "binary", Body("json", {"ack": True})),
+        WsFrame("recv", "binary", Body("json", {"done": True})),
+    ]
+    with use_cassette(path, record_mode="all", intercept=[]) as cassette:
+        cassette.record_ws(URI, {}, frames)
+    return path
+
+
+@pytest.mark.anyio
+async def test_json_frames_replay_as_json_and_compare_by_value(recorded_json: Path) -> None:
+    with use_cassette(recorded_json, record_mode="none", intercept=["websockets"], match_on=STRICT):
+        async with websockets.connect(URI) as ws:
+            await ws.send('{"depth":1,  "subscribe":"ticker"}')
+            assert await ws.recv() == '{"price": 42.5}'
+            await ws.send(b'{"ack": true}')
+            assert await ws.recv() == b'{"done": true}'
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "message", ['{"subscribe": "trades", "depth": 1}', "not json", b'{"subscribe": "ticker", "depth": 1}']
+)
+async def test_a_send_that_differs_from_a_json_frame_fails(recorded_json: Path, message: str | bytes) -> None:
+    with use_cassette(recorded_json, record_mode="none", intercept=["websockets"], match_on=STRICT):
+        with pytest.raises(NoMatchError, match="send #1 .* does not match the recording"):
+            async with websockets.connect(URI) as ws:
+                await ws.send(message)
