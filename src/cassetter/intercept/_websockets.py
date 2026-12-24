@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import struct
 import time
 from collections.abc import AsyncIterator, Generator
@@ -11,7 +12,7 @@ import websockets.asyncio.client
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from websockets.frames import Close, CloseCode
 
-from cassetter._core import Body, WsFrame, WsInteraction
+from cassetter._core import Body, WsFrame, WsInteraction, scrub_ws_interaction
 from cassetter._state import get_current_cassette
 from cassetter.cassette import Cassette, NoMatchError
 
@@ -153,7 +154,18 @@ class VCRWebSocketReplay:
         if self._sent >= len(self._sends):
             raise NoMatchError(f"{position} is not in the recording, which has {len(self._sends)}")
         expected = self._sends[self._sent]
-        if (actual.frame_type, actual.body) != (expected.frame_type, expected.body):
+        same = (actual.frame_type, actual.body) == (expected.frame_type, expected.body)
+        if not same and expected.body.body_type == "json" and actual.frame_type == expected.frame_type:
+            try:
+                # Binary bodies are not scrubbed, so the send is scrubbed as the text the recording was written from.
+                live = WsFrame("send", "text", Body("text", decoded(frame_to_data(actual), True)))
+                scrubbed = scrub_ws_interaction(WsInteraction("", {}, [live], ""), self._cassette._security_config)
+                # Compared as canonical text, since Python equality treats `true` and `1` as the same value.
+                sent = json.dumps(json.loads(frame_to_data(scrubbed.frames[0])), sort_keys=True)
+                same = sent == json.dumps(expected.body.content, sort_keys=True)
+            except (ValueError, RecursionError):
+                pass
+        if not same:
             raise NoMatchError(
                 f"{position} does not match the recording\n"
                 f"expected: {frame_to_data(expected)!r}\nactual: {frame_to_data(actual)!r}"
@@ -354,6 +366,9 @@ def frame_to_data(frame: WsFrame) -> str | bytes:
         return body.content if isinstance(body.content, bytes) else b""
     if body.body_type == "text":
         return body.content if isinstance(body.content, str) else ""
+    if body.body_type == "json":
+        data = json.dumps(body.content)
+        return data.encode() if frame.frame_type == "binary" else data
     return ""
 
 

@@ -47,6 +47,8 @@ In strict mode:
 
 Sends are compared after the same write-time filtering as the recording, so a token scrubbed from a recorded frame still matches the live one.
 
+A send recorded as a JSON body is compared by value, so key order and whitespace do not matter.
+
 !!! warning "A missing send blocks `recv()`"
     A `recv()` waiting on a send that never comes waits forever, the way a live server that is waiting for your message never answers. Run strict replays under a test timeout.
 
@@ -137,6 +139,8 @@ ws_interactions:
 ```
 
 On replay, `recv()` returns the recorded frames in order, without a real connection. By default `send()` is a no-op. Both text and binary frames are supported.
+
+Cassetter writes text frames with a `text` body. A frame you write by hand with a `json` body, like the one above, replays as its JSON text.
 
 The replayed connection behaves like the `websockets` connection it stands in for:
 
