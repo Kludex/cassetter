@@ -180,6 +180,24 @@ async def test_json_frames_replay_as_json_and_compare_by_value(recorded_json: Pa
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("frame_type", ["text", "binary"])
+async def test_json_sends_compare_after_write_time_filtering(
+    tmp_path: Path, frame_type: Literal["text", "binary"]
+) -> None:
+    path = tmp_path / "ws.yaml"
+    login = '{"token": "s3cret", "user": "me"}'
+    with use_cassette(path, record_mode="all", intercept=[], body_scrub_patterns=["token"]) as cassette:
+        cassette.record_ws(URI, {}, [WsFrame("send", frame_type, Body("json", {"token": "s3cret", "user": "me"}))])
+    assert "s3cret" not in path.read_text()
+
+    with use_cassette(
+        path, record_mode="none", intercept=["websockets"], match_on=STRICT, body_scrub_patterns=["token"]
+    ):
+        async with websockets.connect(URI) as ws:
+            await ws.send(login if frame_type == "text" else login.encode())
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "message",
     [

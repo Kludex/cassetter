@@ -12,7 +12,7 @@ import websockets.asyncio.client
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from websockets.frames import Close, CloseCode
 
-from cassetter._core import Body, WsFrame, WsInteraction
+from cassetter._core import Body, WsFrame, WsInteraction, scrub_ws_interaction
 from cassetter._state import get_current_cassette
 from cassetter.cassette import Cassette, NoMatchError
 
@@ -157,9 +157,12 @@ class VCRWebSocketReplay:
         same = (actual.frame_type, actual.body) == (expected.frame_type, expected.body)
         if not same and expected.body.body_type == "json" and actual.frame_type == expected.frame_type:
             try:
+                live = WsFrame("send", actual.frame_type, Body("json", json.loads(frame_to_data(actual))))
+                # Scrubbed again as JSON, the form the recording was scrubbed in.
+                scrubbed = scrub_ws_interaction(WsInteraction("", {}, [live], ""), self._cassette._security_config)
                 # Compared as canonical text, since Python equality treats `true` and `1` as the same value.
-                live = json.dumps(json.loads(frame_to_data(actual)), sort_keys=True)
-                same = live == json.dumps(expected.body.content, sort_keys=True)
+                sent = json.dumps(scrubbed.frames[0].body.content, sort_keys=True)
+                same = sent == json.dumps(expected.body.content, sort_keys=True)
             except (ValueError, RecursionError):
                 pass
         if not same:
