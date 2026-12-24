@@ -157,11 +157,11 @@ class VCRWebSocketReplay:
         same = (actual.frame_type, actual.body) == (expected.frame_type, expected.body)
         if not same and expected.body.body_type == "json" and actual.frame_type == expected.frame_type:
             try:
-                live = WsFrame("send", actual.frame_type, Body("json", json.loads(frame_to_data(actual))))
-                # Scrubbed again as JSON, the form the recording was scrubbed in.
+                # Binary bodies are not scrubbed, so the send is scrubbed as the text the recording was written from.
+                live = WsFrame("send", "text", Body("text", decoded(frame_to_data(actual), True)))
                 scrubbed = scrub_ws_interaction(WsInteraction("", {}, [live], ""), self._cassette._security_config)
                 # Compared as canonical text, since Python equality treats `true` and `1` as the same value.
-                sent = json.dumps(scrubbed.frames[0].body.content, sort_keys=True)
+                sent = json.dumps(json.loads(frame_to_data(scrubbed.frames[0])), sort_keys=True)
                 same = sent == json.dumps(expected.body.content, sort_keys=True)
             except (ValueError, RecursionError):
                 pass
