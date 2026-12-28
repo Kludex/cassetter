@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/klauspost/compress v1.21.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pmezard/go-difflib v1.0.0
